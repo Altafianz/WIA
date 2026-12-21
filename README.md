@@ -4,13 +4,13 @@
 
 DanaTerbuka adalah aplikasi web yang mengubah data anggaran daerah (APBD) menjadi jawaban sederhana: berapa yang direncanakan dan terealisasi, sektor mana yang terbesar, dan apa yang tidak bisa disimpulkan dari angka tersebut. Dilengkapi insight otomatis, perbandingan antarwilayah, ekspor CSV, mode penjelasan dalam bahasa sehari-hari, dan kotak saran untuk pengembangan situs.
 
-Dibuat untuk lomba **WIA MIA 2026**, tema _Designing Digital Futures – Powering Public Transparency_, subtema _Open Government Data_.
+Dibuat untuk lomba **WIA MIA 2026**, tema _Designing Digital Futures – Powering Public Transparency_. Subtema utama: _Open Government Data_; subtema pendukung: _Data-Driven Decision Support_.
 
 ## Demo Online
 
 - **Alamat situs:** https://danaterbuka.vercel.app/ 
-- Demo dijalankan di layanan hosting dengan masa percobaan dan dapat tidak tersedia setelah masa itu berakhir. Bila alamat di atas tidak dapat dibuka, aplikasi tetap bisa dijalankan sendiri dengan langkah di bagian [Cara Menjalankan](#cara-menjalankan).
-- Layanan gratis atau percobaan dapat membutuhkan beberapa detik untuk bangun pada akses pertama.
+- Aplikasi berjalan di Vercel (paket gratis). Bila alamat di atas tidak dapat dibuka, aplikasi tetap bisa dijalankan sendiri dengan langkah di bagian [Cara Menjalankan](#cara-menjalankan).
+- Permintaan pertama ke API setelah lama tidak diakses dapat membutuhkan beberapa detik (cold start).
 
 > **Catatan data:** angka yang tampil berasal dari data resmi **DJPK Kementerian Keuangan** (Belanja Daerah menurut Fungsi) untuk lima provinsi. Data diproses menjadi snapshot yang disertakan di repositori, sehingga aplikasi berjalan tanpa mengunduh apa pun. Detail sumber, cakupan, dan keterbatasan ada di halaman **Metodologi** di dalam aplikasi.
 
@@ -43,7 +43,7 @@ pnpm data:check   # validasi snapshot terhadap skema
 | Tooling                          | pnpm workspace (monorepo), Vitest, Supertest, ESLint                             |
 | Tampilan                         | Font Inter (self-host), palet hijau dan krem, desain responsif                   |
 
-Saat pengembangan, frontend dan backend berjalan terpisah: web di `localhost:5173` dan API di `localhost:3001`, dihubungkan lewat proxy `/api`. Pada mode produksi, satu server Express melayani hasil build web dan `/api` sekaligus. API membaca snapshot lewat adapter (`DATA_ADAPTER=snapshot`, bawaan); adapter fixture tersedia sebagai cadangan.
+Saat pengembangan, frontend dan backend berjalan terpisah: web di `localhost:5173` dan API di `localhost:3001`, dihubungkan lewat proxy `/api`. Pada mode produksi lokal (`pnpm start`), satu server Express melayani hasil build web dan `/api` sekaligus. Di Vercel, web dilayani sebagai berkas statis dan API berjalan sebagai Vercel Function. API membaca snapshot lewat adapter (`DATA_ADAPTER=snapshot`, bawaan); adapter fixture tersedia sebagai cadangan.
 
 ## Cara Menjalankan
 
@@ -97,20 +97,19 @@ Salin `.env.example` menjadi `.env` bila ingin mengubah pengaturan (file `.env` 
 | `NODE_ENV`             | `development` atau `production`                                                     |
 | `DATA_ADAPTER`         | `snapshot` (bawaan) atau `fixture`                                                  |
 | `DEFAULT_REGION_SLUG`  | Wilayah awal (bawaan `provinsi-jawa-barat`)                                         |
-| `FEEDBACK_FILE`        | Lokasi berkas saran (format JSONL)                                                  |
+| `FEEDBACK_FILE`        | Lokasi berkas saran (format JSONL). Tidak dipakai di Vercel (filesystem read-only)  |
 | `FEEDBACK_WEBHOOK_URL` | Opsional. Webhook (format kompatibel Discord) untuk menerima notifikasi saran baru  |
 | `TRUST_PROXY`          | Isi `1` bila server berada di belakang satu proxy (hosting), agar IP pengguna benar |
 
 ## Deploy
 
-Aplikasi dideploy sebagai satu layanan Node yang melayani web dan API.
+Produksi berjalan di Vercel (Hobby): https://danaterbuka.vercel.app
 
-- **Build command:** `pnpm install --frozen-lockfile --prod=false && pnpm run build`
-- **Start command:** `pnpm run start`
-- **Health check:** `/api/health`
-- **Variabel:** `NODE_ENV=production`, `DATA_ADAPTER=snapshot`, `DEFAULT_REGION_SLUG=provinsi-jawa-barat`, `TRUST_PROXY=1`, dan `FEEDBACK_WEBHOOK_URL` (isi sendiri, jangan dimasukkan ke repositori). Jangan mengisi `PORT` bila hosting menyediakannya.
-- Berkas `render.yaml` disertakan sebagai blueprint untuk Render. Demo saat ini berjalan di Railway dengan pengaturan yang sama.
-- Berkas saran di server hosting bersifat sementara (tidak persisten); gunakan `FEEDBACK_WEBHOOK_URL` agar saran tersimpan di luar server.
+- Web statis dari `apps/web/dist`, API Express berjalan sebagai Vercel Function (`api/index.js`).
+- Konfigurasi ada di `vercel.json`. Preset proyek: **Other**.
+- Variabel lingkungan: `DATA_ADAPTER=snapshot`, `DEFAULT_REGION_SLUG=provinsi-jawa-barat`, `TRUST_PROXY=1`, `FEEDBACK_WEBHOOK_URL` (rahasia, jangan di-commit).
+- Saran pengguna dikirim lewat webhook; penyimpanan file dinonaktifkan di Vercel karena filesystem bersifat read-only.
+- Setiap push ke `main` memicu deploy produksi otomatis.
 
 ## Struktur Proyek
 
@@ -126,7 +125,9 @@ data/
   reference/      Referensi wilayah dan sektor
 scripts/          Pembangun snapshot dan generator fixture
 docs/             PRD, DATA_SPEC, ARCHITECTURE, UI_SPEC, TASKS
-render.yaml       Blueprint deploy (Render)
+api/              Entry Vercel Function (membungkus aplikasi Express)
+vercel.json       Konfigurasi deploy Vercel
+render.yaml       Blueprint alternatif (Render)
 ```
 
 ## Fitur
@@ -141,8 +142,7 @@ render.yaml       Blueprint deploy (Render)
 - **Glosarium** dan **Metodologi** (sumber, aturan pengolahan, keterbatasan), dengan sidebar daftar isi.
 - **Pemberitahuan** (popup di kiri atas) untuk data tahun 2021-2022 dan perbandingan lintas level, yang tetap tampil sampai ditutup pengguna.
 - **Tampilan responsif** dengan menu burger di perangkat seluler.
-- **Kirim Saran:** saran pengguna divalidasi, dibatasi lajunya, disimpan ke berkas, dan dapat diteruskan ke webhook.
-- Label sumber dan catatan kualitas data di setiap halaman.
+- **Kirim Saran:** saran pengguna divalidasi, dibatasi lajunya, lalu diteruskan ke webhook (dan disimpan ke berkas saat dijalankan lokal).
 
 ## Progress
 
@@ -156,7 +156,7 @@ render.yaml       Blueprint deploy (Render)
 - [x] Cakupan 5 provinsi dengan filter Provinsi dan Sub-wilayah terpisah
 - [x] Menu burger seluler dan pembaruan tampilan
 - [x] Fitur Kirim Saran
-- [x] Deploy (satu layanan Express yang melayani web dan API)
+- [x] Deploy produksi di Vercel (web statis + API serverless)
 
 ## Lisensi Data
 
