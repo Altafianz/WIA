@@ -45,28 +45,28 @@ export class FeedbackService {
     };
 
     // 4. Save to repository (file). Vercel Functions have a read-only bundle
-    // filesystem, so storage is optional there; surviving on the webhook alone
-    // is expected. A failed local write is handled the same way elsewhere.
+    // filesystem, so storage is skipped there and on read-only filesystems;
+    // surviving on the webhook alone is expected.
     const webhookUrl =
       process.env.FEEDBACK_WEBHOOK_URL || env.FEEDBACK_WEBHOOK_URL;
     const hasWebhook = Boolean(webhookUrl && webhookUrl.trim().length > 0);
-    const canWriteFiles = !process.env.VERCEL;
+    const isVercel = Boolean(process.env.VERCEL);
 
     let stored = false;
-    if (canWriteFiles) {
+    if (!isVercel) {
       try {
         await this.repository.save(record);
         stored = true;
       } catch (saveError) {
-        logger.error({ err: saveError }, "Gagal menulis saran ke file");
+        const code =
+          (saveError as NodeJS.ErrnoException | undefined)?.code ?? "UNKNOWN";
+        // Never log the feedback body/contact, and avoid leaking the file path.
+        logger.warn(
+          { code },
+          "Penyimpanan berkas saran tidak dapat ditulis; dilewati"
+        );
       }
     }
-
-    // Safe info log without message or contact
-    logger.info(
-      { category: record.category, timestamp: record.timestamp, stored },
-      stored ? "Saran baru berhasil disimpan" : "Saran baru diterima"
-    );
 
     // 5. Send Webhook notification if configured. The request must be awaited
     // before responding because serverless runtimes can freeze work that runs
@@ -83,6 +83,17 @@ export class FeedbackService {
         "Layanan saran sedang tidak tersedia. Silakan coba beberapa saat lagi."
       );
     }
+
+    // Safe info log without message or contact
+    logger.info(
+      {
+        category: record.category,
+        timestamp: record.timestamp,
+        stored,
+        webhookDelivered,
+      },
+      stored ? "Saran baru berhasil disimpan" : "Saran baru diterima"
+    );
 
     return { ok: true, isHoneypot: false };
   }

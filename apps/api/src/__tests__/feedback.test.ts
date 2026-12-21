@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { createApp } from "../app.js";
+import { logger } from "../lib/logger.js";
 import { resetFeedbackRateLimits } from "../middleware/feedback-rate-limit.js";
 
 describe("Feedback API (POST /api/feedback)", () => {
@@ -250,6 +251,132 @@ describe("Feedback API (POST /api/feedback)", () => {
       } else {
         process.env.TRUST_PROXY = originalTrustProxy;
       }
+      resetFeedbackRateLimits();
+    }
+  });
+
+  it("awaits the webhook before sending the response", async () => {
+    process.env.VERCEL = "1";
+    process.env.FEEDBACK_WEBHOOK_URL = "https://example.test/webhook";
+    let resolveFetch: ((value: Response) => void) | undefined;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let settled = false;
+    const pending = request(app)
+      .post("/api/feedback")
+      .send({
+        category: "fitur",
+        message: "Saran untuk memastikan webhook ditunggu sebelum respons.",
+      })
+      .then((res) => {
+        settled = true;
+        return res;
+      });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    expect(resolveFetch).toBeTypeOf("function");
+
+    resolveFetch?.(new Response("", { status: 200 }));
+    const res = await pending;
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ ok: true });
+    expect(settled).toBe(true);
+  });
+
+  it("returns a generic 503 when neither files nor webhook can store feedback", async () => {
+    fs.writeFileSync(tempFilePath, "blocker");
+    process.env.FEEDBACK_FILE = path.join(tempFilePath, "feedback.jsonl");
+    delete process.env.FEEDBACK_WEBHOOK_URL;
+    delete process.env.VERCEL;
+
+    const res = await request(app).post("/api/feedback").send({
+      category: "data",
+      message: "Saran tanpa webhook saat berkas saran tidak dapat ditulis.",
+    });
+
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe("DATA_UNAVAILABLE");
+    expect(res.body.error.message).not.toContain(tempFilePath);
+    expect(res.body.error.message).not.toMatch(/ENOENT|EACCES|EROFS/i);
+  });
+
+  it("never logs feedback message or contact at info level", async () => {
+    const message = "Isi saran rahasia yang tidak boleh muncul di log info.";
+    const contact = "rahasia@example.com";
+    const infoSpy = vi.spyOn(logger, "info");
+    try {
+      const res = await request(app).post("/api/feedback").send({
+        category: "tampilan",
+        message,
+        contact,
+      });
+
+      expect(res.status).toBe(201);
+      expect(infoSpy).toHaveBeenCalled();
+      const logged = JSON.stringify(infoSpy.mock.calls);
+      expect(logged).not.toContain(message);
+      expect(logged).not.toContain(contact);
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it("uses req.ip for rate limiting with TRUST_PROXY=1 and emits no validation warning", async () => {
+    const originalTrustProxy = process.env.TRUST_PROXY;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const payload = {
+      category: "fitur",
+      message: "Saran berulang untuk menguji alamat klien dari proxy tepercaya.",
+    };
+
+    try {
+      process.env.TRUST_PROXY = "1";
+      resetFeedbackRateLimits();
+      const trustedApp = createApp();
+
+      for (let i = 0; i < 5; i += 1) {
+        const res = await request(trustedApp)
+          .post("/api/feedback")
+          .set("x-forwarded-for", `10.0.0.${i + 1}, 203.0.113.50`)
+          .send(payload);
+        expect(res.status).toBe(201);
+      }
+
+      // Left-most entries can be spoofed; the right-most address (added by the
+      // single trusted proxy) is the client Express derives req.ip from.
+      const blocked = await request(trustedApp)
+        .post("/api/feedback")
+        .set("x-forwarded-for", "198.51.100.9, 203.0.113.50")
+        .send(payload);
+      expect(blocked.status).toBe(429);
+
+      const allowed = await request(trustedApp)
+        .post("/api/feedback")
+        .set("x-forwarded-for", "198.51.100.9, 203.0.113.51")
+        .send(payload);
+      expect(allowed.status).toBe(201);
+
+      expect(
+        errorSpy.mock.calls.some((args) =>
+          args.some((arg) => String(arg).includes("ERR_ERL")),
+        ),
+      ).toBe(false);
+    } finally {
+      if (originalTrustProxy === undefined) {
+        delete process.env.TRUST_PROXY;
+      } else {
+        process.env.TRUST_PROXY = originalTrustProxy;
+      }
+      errorSpy.mockRestore();
       resetFeedbackRateLimits();
     }
   });
