@@ -8,7 +8,7 @@ Dibuat untuk lomba **WIA MIA 2026**, tema _Designing Digital Futures – Powerin
 
 ## Demo Online
 
-- **Alamat situs:** [<ALAMAT-SITUS>](http://danaterbuka-production.up.railway.app/)
+- **Alamat situs:** https://danaterbuka.vercel.app/ 
 - Demo dijalankan di layanan hosting dengan masa percobaan dan dapat tidak tersedia setelah masa itu berakhir. Bila alamat di atas tidak dapat dibuka, aplikasi tetap bisa dijalankan sendiri dengan langkah di bagian [Cara Menjalankan](#cara-menjalankan).
 - Layanan gratis atau percobaan dapat membutuhkan beberapa detik untuk bangun pada akses pertama.
 
